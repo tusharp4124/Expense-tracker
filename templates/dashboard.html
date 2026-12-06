@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Expense Tracker</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+  <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Expense Tracker</h1>
+    <form class="month" method="get">
+      <label for="month">View month</label>
+      <input id="month" name="month" type="month" value="{{ month }}" required>
+      <button>View</button>
+    </form>
+  </header>
+  {% for kind, message in get_flashed_messages(with_categories=true) %}
+    <p class="notice {{ kind }}" role="status">{{ message }}</p>
+  {% endfor %}
+  {% if alert %}<p class="notice {{ alert[0] }}" role="alert">{{ alert[1] }}</p>{% endif %}
+  <section class="grid metrics" aria-label="Monthly summary">
+    <article><h2>Total spent</h2><strong>{{ total|inr }}</strong></article>
+    <article><h2>Monthly budget</h2><strong>{{ budget|inr if budget else 'Not set' }}</strong></article>
+    <article>
+      <h2>Budget used</h2><strong>{{ usage }}%{% if not budget %} once set{% endif %}</strong>
+      {% if budget %}<progress max="100" value="{{ [usage, 100]|min }}" aria-label="Budget used"></progress>{% endif %}
+    </article>
+  </section>
+  {% macro hidden_fields() %}
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="month" value="{{ month }}">
+  {% endmacro %}
+  {% macro expense_fields(row=none) %}
+    {{ hidden_fields() }}
+    <label>Description<input name="title" maxlength="80" value="{{ row.title if row else '' }}" placeholder="e.g. Bus fare" required></label>
+    <label>Amount (₹)<input name="amount" type="number" min="0.01" max="99999999.99" step="0.01" value="{{ '%.2f'|format(row.amount / 100) if row else '' }}" required></label>
+    <label>Category<select name="category" required>
+      {% for option in options %}<option {% if row and row.category == option %}selected{% endif %}>{{ option }}</option>{% endfor %}
+    </select></label>
+    <label>Date<input name="spent_on" type="date" value="{{ row.spent_on if row else (today if today.startswith(month) else month ~ '-01') }}" required></label>
+  {% endmacro %}
+  <section class="grid forms">
+    <article>
+      <h2>Add expense</h2>
+      <form class="fields expense-fields" method="post" action="{{ url_for('save_expense') }}">
+        {{ expense_fields() }}
+        <button>Add expense</button>
+      </form>
+    </article>
+    <article>
+      <h2>Set monthly budget</h2>
+      <form class="fields" method="post" action="{{ url_for('save_budget') }}">
+        {{ hidden_fields() }}
+        <label>Budget for {{ month }} (₹)<input name="amount" type="number" min="0.01" max="99999999.99" step="0.01" value="{{ '%.2f'|format(budget / 100) if budget else '' }}" required></label>
+        <button>Save budget</button>
+      </form>
+      <p class="muted">A dashboard warning appears at 80%. At 100%, the tracker flags that your limit has been reached.</p>
+    </article>
+  </section>
+  {% if rows %}
+  <section id="charts" class="grid charts" aria-label="Spending charts">
+    <article><h2>Spending by category</h2><div class="chart"><canvas id="category-chart" role="img" aria-label="Category spending doughnut chart"></canvas></div></article>
+    <article><h2>Daily spending</h2><div class="chart"><canvas id="daily-chart" role="img" aria-label="Daily spending bar chart"></canvas></div></article>
+  </section>
+  <p id="chart-error" class="notice warning" hidden>Charts need an internet connection to load Chart.js. Your expense totals and history are available below.</p>
+  <script id="chart-data" type="application/json">{{ chart_data|tojson }}</script>
+  {% endif %}
+  <article>
+    <h2>Expense history</h2>
+    {% if rows %}
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th><th>Actions</th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>{{ row.spent_on }}</td><td>{{ row.title }}</td><td>{{ row.category }}</td><td>{{ row.amount|inr }}</td>
+            <td>
+              <details>
+                <summary>Edit or delete</summary>
+                <form class="fields" method="post" action="{{ url_for('save_expense', expense_id=row.id) }}">
+                  {{ expense_fields(row) }}
+                  <button>Save changes</button>
+                </form>
+                <form method="post" class="delete" action="{{ url_for('delete_expense', expense_id=row.id) }}">
+                  {{ hidden_fields() }}<button class="delete-button">Delete expense</button>
+                </form>
+              </details>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="muted">No expenses for this month. Add one to see your spending charts.</p>{% endif %}
+  </article>
+</main>
+</body>
+</html>
